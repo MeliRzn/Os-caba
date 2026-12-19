@@ -288,13 +288,33 @@ class ElfarisBridgePlugin(Plugin):
             result = "\n".join(output)[:3500]
             if not result:
                 result = "Comando reconhecido e executado." if success else "Comando não encontrado ou não foi possível executá-lo."
+
+            # Bedrock/Endstone pode devolver apenas a chave de tradução, sem texto legível.
+            translations = {
+                "commands.locate.structure.success": "Estrutura localizada com sucesso. O servidor confirmou a localização; consulte também a mensagem de coordenadas enviada pelo próprio Minecraft.",
+                "commands.locate.structure.failure": "Não foi possível localizar essa estrutura nesta dimensão.",
+                "commands.generic.syntax": "Sintaxe inválida para esse comando.",
+                "commands.generic.permission": "O servidor não permitiu executar esse comando.",
+            }
+            for key, translated in translations.items():
+                if key in result:
+                    result = translated
+                    break
+
+            # Entrega o mesmo resultado nos dois lados da ponte.
+            chat_result = ("§a[Elfaris] §f" if success else "§c[Elfaris] §f") + result[:900]
+            try:
+                self.server.broadcast_message(chat_result)
+            except Exception as chat_error:
+                self.logger.warning(f"Não foi possível publicar o resultado no chat Minecraft: {type(chat_error).__name__}: {chat_error}")
+
             self.enqueue({
                 "type": "minecraft.command_result",
                 "requestId": request_id,
                 "success": success,
                 "output": result,
             })
-            self.logger.info(f"Comando remoto executado: {command[:160]}")
+            self.logger.info(f"Comando remoto executado: {command[:160]} | sucesso={success} | resposta={result[:300]}")
         except Exception as exc:
             self.enqueue({
                 "type": "minecraft.command_result",
