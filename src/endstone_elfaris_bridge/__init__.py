@@ -9,7 +9,6 @@ import endstone.asyncio
 from endstone.command import CommandSenderWrapper
 from endstone.event import PlayerChatEvent, PlayerJoinEvent, PlayerQuitEvent, event_handler
 from endstone.plugin import Plugin
-from endstone.level import Location
 
 _TEXT = 300
 _PACKET = 8192
@@ -42,7 +41,7 @@ class ElfarisBridgePlugin(Plugin):
         self.loop = endstone.asyncio.get_loop()
         self.future = None
         self.autonomy_enabled = False
-        self.companion = None
+        self.companion_spawned = False
         self.autonomy_task = None
         if not self.url.startswith(("wss://", "ws://")) or len(self.credential) < 8:
             self.logger.error("Configure url e pairing_code no config.toml. Após parear, a credencial será salva automaticamente.")
@@ -185,7 +184,7 @@ class ElfarisBridgePlugin(Plugin):
     def announce_capabilities(self):
         self.enqueue({
             "type": "minecraft.capabilities",
-            "plugin_version": "1.3.0",
+            "plugin_version": "1.3.1",
             "features": ["command", "autonomy"],
         })
 
@@ -193,87 +192,50 @@ class ElfarisBridgePlugin(Plugin):
         if self.closing or not self.autonomy_enabled:
             return
         players = []
-        threats = []
         try:
-            online = list(self.server.online_players)
-            for player in online[:10]:
+            for player in list(self.server.online_players)[:10]:
                 location = player.location
                 dimension = player.dimension
-                dimension_name = str(getattr(dimension, "name", "unknown"))
                 players.append({
                     "name": clean(player.name, 32),
                     "x": float(location.x),
                     "y": float(location.y),
                     "z": float(location.z),
-                    "dimension": dimension_name,
+                    "dimension": str(getattr(dimension, "name", "unknown")),
                     "health": float(getattr(player, "health", 20)),
                 })
-                hostile = ("zombie", "skeleton", "creeper", "spider", "witch", "pillager", "ravager", "phantom", "blaze", "ghast", "warden", "drowned", "husk", "slime", "magma_cube")
-                for actor in list(getattr(dimension, "actors", []))[:250]:
-                    actor_type = clean(str(getattr(actor, "type", "")), 64).lower()
-                    if not any(name in actor_type for name in hostile):
-                        continue
-                    actor_location = actor.location
-                    distance = ((actor_location.x - location.x) ** 2 + (actor_location.y - location.y) ** 2 + (actor_location.z - location.z) ** 2) ** 0.5
-                    if distance <= 16:
-                        threats.append({
-                            "type": actor_type,
-                            "distance": round(distance, 1),
-                            "x": round(float(actor_location.x), 1),
-                            "y": round(float(actor_location.y), 1),
-                            "z": round(float(actor_location.z), 1),
-                            "player": clean(player.name, 32),
-                        })
             if players:
-                companion_state = None
-                if self.companion is not None and getattr(self.companion, "is_valid", False):
-                    companion_location = self.companion.location
-                    companion_state = {
-                        "x": float(companion_location.x),
-                        "y": float(companion_location.y),
-                        "z": float(companion_location.z),
-                        "dimension": str(getattr(self.companion.dimension, "name", "unknown")),
-                    }
                 self.enqueue({
                     "type": "minecraft.autonomy_state",
-                    "companion_present": companion_state is not None,
-                    "companion": companion_state,
+                    "companion_present": self.companion_spawned,
+                    "companion": None,
                     "players": players,
-                    "threats": threats[:20],
+                    "threats": [],
                 })
         except Exception as exc:
-            self.logger.warning(f"Falha ao observar o mundo para a IA: {type(exc).__name__}: {exc}")
+            self.logger.warning(f"Falha ao observar jogadores para a IA: {type(exc).__name__}: {exc}")
 
-    def find_companion(self, dimension):
-        if self.companion is not None and getattr(self.companion, "is_valid", False):
-            return self.companion
+    def run_internal_command(self, command):
+        output = []
+        def capture(message):
+            value = str(message).strip()
+            if value and len(output) < 10:
+                output.append(value[:300])
         try:
-            for actor in list(getattr(dimension, "actors", [])):
-                if getattr(actor, "name_tag", "") == "Elfaris" and "allay" in str(getattr(actor, "type", "")).lower():
-                    self.companion = actor
-                    return actor
-        except Exception:
-            pass
-        self.companion = None
-        return None
+            sender = CommandSenderWrapper(
+                self.server.command_sender,
+                on_message=capture,
+                on_error=capture,
+            )
+            return bool(self.server.dispatch_command(sender, command)), "\n".join(output)
+        except Exception as exc:
+            self.logger.warning(f"Falha em ação interna da companheira: {type(exc).__name__}: {exc}")
+            return False, str(exc)
 
     def remove_companion(self):
-        companion = self.companion
-        self.companion = None
-        if companion is None:
-            try:
-                for player in self.server.online_players:
-                    companion = self.find_companion(player.dimension)
-                    if companion is not None:
-                        break
-            except Exception:
-                companion = None
-        if companion is not None:
-            try:
-                if getattr(companion, "is_valid", False):
-                    companion.remove()
-            except Exception as exc:
-                self.logger.warning(f"Não foi possível remover a companheira: {type(exc).__name__}: {exc}")
+        # Não guardar nem consultar wrappers Actor do C++: eles podem ficar inválidos entre ticks.
+        self.run_internal_command('kill @e[type=minecraft:allay,name="Elfaris"]')
+        self.companion_spawned = False
 
     def apply_autonomy_action(self, action, target_name):
         if action == "stop":
@@ -282,46 +244,33 @@ class ElfarisBridgePlugin(Plugin):
         target = next((player for player in self.server.online_players if player.name == target_name), None)
         if target is None:
             return
-        target_location = target.location
-        dimension = target.dimension
-        companion = self.find_companion(dimension)
         if action == "greet":
             self.server.broadcast_message("§d[Elfaris] §fOi! Estou acompanhando vocês.")
             return
         if action == "stay":
             return
-        if companion is None:
-            spawn_location = Location(
-                dimension,
-                float(target_location.x) + 1.5,
-                float(target_location.y),
-                float(target_location.z) + 1.5,
-                float(getattr(target_location, "pitch", 0)),
-                float(getattr(target_location, "yaw", 0)),
-            )
-            companion = dimension.spawn_actor(spawn_location, "minecraft:allay")
-            if companion is None:
-                self.logger.warning("Endstone não conseguiu criar a entidade companheira.")
+
+        location = target.location
+        x, y, z = float(location.x), float(location.y), float(location.z)
+        if not self.companion_spawned:
+            command = f'summon minecraft:allay {x + 1.5:.2f} {y:.2f} {z + 1.5:.2f} "" "Elfaris"'
+            success, _ = self.run_internal_command(command)
+            if not success:
+                self.logger.warning("O comando summon não conseguiu criar a companheira.")
                 return
-            companion.name_tag = "Elfaris"
-            companion.is_name_tag_visible = True
-            companion.is_name_tag_always_visible = True
-            self.companion = companion
+            self.companion_spawned = True
             self.server.broadcast_message("§d[Elfaris] §fEntrei no mundo para acompanhar vocês!")
             return
-        current = companion.location
-        distance = ((current.x - target_location.x) ** 2 + (current.y - target_location.y) ** 2 + (current.z - target_location.z) ** 2) ** 0.5
-        if action == "retreat" or companion.dimension != dimension or distance > 7:
-            offset = 2.0 if action == "follow" else 3.0
-            destination = Location(
-                dimension,
-                float(target_location.x) + offset,
-                float(target_location.y),
-                float(target_location.z) + offset,
-                float(getattr(target_location, "pitch", 0)),
-                float(getattr(target_location, "yaw", 0)),
-            )
-            companion.teleport(destination)
+
+        # Movimento via comando do servidor. Nenhum objeto Actor é retido ou acessado pelo Python.
+        offset = 2.0 if action == "follow" else 3.0
+        destination = f"{x + offset:.2f} {y:.2f} {z + offset:.2f}"
+        success, _ = self.run_internal_command(
+            f'tp @e[type=minecraft:allay,name="Elfaris",c=1] {destination}'
+        )
+        if not success:
+            self.logger.warning("Não foi possível mover a companheira; ela será recriada no próximo ciclo.")
+            self.companion_spawned = False
 
     def execute_command(self, request_id, command):
         output = []
