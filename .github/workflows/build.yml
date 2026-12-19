@@ -12,10 +12,15 @@ jobs:
   wheel:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source branch
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3 \
+            https://codeload.github.com/MeliRzn/Os-caba/zip/refs/heads/main \
+            --output source.zip
+          unzip -q source.zip
+          shopt -s dotglob
+          cp -a Os-caba-main/. .
+          rm -rf Os-caba-main source.zip
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
