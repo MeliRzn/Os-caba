@@ -1,6 +1,6 @@
 # ElfarisBridge · Endstone
 
-Plugin Python para Endstone 0.11.x que conecta o chat do Minecraft Bedrock ao grupo WhatsApp vinculado à Elfaris.
+Plugin Python 1.4.0 para Endstone 0.11.x que conecta Minecraft Bedrock, WhatsApp e a IA da Elfaris.
 
 ## Recursos
 - Chat bidirecional Minecraft ↔ WhatsApp.
@@ -9,7 +9,10 @@ Plugin Python para Endstone 0.11.x que conecta o chat do Minecraft Bedrock ao gr
 - Controle de acesso validado pela Elfaris: dono do bot ou administrador do grupo.
 - Pareamento por código temporário e credencial permanente salva localmente.
 - Reconexão automática, heartbeat, fila limitada e deduplicação.
-- Companheira autônoma experimental controlada pela IA da Elfaris. Nesta versão, ela aparece como um Allay chamado Elfaris, acompanha, permanece perto e recua. Ainda não minera, coleta, constrói ou combate.
+- Companheira Allay chamada Elfaris, com proteção periódica contra dano comum, regeneração e resistência ao fogo.
+- Chat do jogo com IA: chame `Elfaris` ou `Elfi` pelo nome, sem prefixo, para conversar ou pedir ações.
+- Ações pelo chat para operadores: teleporte, modo de jogo, itens, hora, clima, invocação, localização e efeitos.
+- Retorno de erros reais do console; o plugin separa comando despachado de execução confirmada.
 
 ## Requisitos
 - Python 3.11+
@@ -53,5 +56,5 @@ A porta 4021 não é usada pela ponte. Sem TLS (`ws://`), o tráfego não é cri
 ## GitHub Actions
 A cada push na `main`, o workflow valida a sintaxe Python, gera a wheel e verifica a integridade do pacote. O artefato fica disponível por 30 dias.
 
-## Limitações da companheira
-A companheira é experimental e usa uma entidade NPC Allay, não uma segunda conta/jogadora Bedrock. O comportamento atual cobre presença, acompanhamento, permanência e recuo. Navegação real, mineração, inventário, construção e combate ainda não estão implementados.
+## Companheira Allay
+A Elfaris é uma entidade NPC Allay, não uma segunda conta/jogadora Bedrock. Ela pode conversar quando chamada pelo nome no chat. Operadores podem pedir ações compatíveis com os comandos permitidos. A proteção reaplica resistência, regeneração e resistência ao fogo; isso protege contra dano comum, mas não impede comandos administrativos como `/kill`, remoção da entidade ou situações especiais como o vazio. Navegação real, mineração, inventário, construção e combate ainda não estão implementados.
