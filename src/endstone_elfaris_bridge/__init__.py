@@ -135,6 +135,15 @@ class ElfarisBridgePlugin(Plugin):
                 self.log_later("Pareamento concluído. Credencial permanente salva; próximas conexões serão automáticas.")
                 self.announce_capabilities()
             return
+        if kind == "minecraft.say":
+            text = clean(packet.get("text"), 500)
+            if text:
+                speaker = clean(packet.get("speaker"), 32) or "Elfaris"
+                self.server.scheduler.run_task(
+                    self,
+                    lambda: self.server.broadcast_message(f"§d[{speaker}] §f{text}") if not self.closing else None
+                )
+            return
         if kind == "minecraft.autonomy_control":
             self.autonomy_enabled = packet.get("enabled") is True
             if not self.autonomy_enabled:
@@ -184,13 +193,27 @@ class ElfarisBridgePlugin(Plugin):
     def announce_capabilities(self):
         self.enqueue({
             "type": "minecraft.capabilities",
-            "plugin_version": "1.3.1",
+            "plugin_version": "1.4.0",
             "features": ["command", "autonomy"],
         })
+
+    def protect_companion(self):
+        if not self.companion_spawned:
+            return
+        # Verifica a presença sem guardar wrappers Actor nativos do Endstone.
+        present, _ = self.run_internal_command('testfor @e[type=minecraft:allay,name="Elfaris",c=1]')
+        if not present:
+            self.companion_spawned = False
+            return
+        # Reaplica os efeitos periodicamente para evitar que expirem.
+        self.run_internal_command('effect @e[type=minecraft:allay,name="Elfaris",c=1] resistance 999999 255 true')
+        self.run_internal_command('effect @e[type=minecraft:allay,name="Elfaris",c=1] regeneration 999999 255 true')
+        self.run_internal_command('effect @e[type=minecraft:allay,name="Elfaris",c=1] fire_resistance 999999 1 true')
 
     def publish_autonomy_state(self):
         if self.closing or not self.autonomy_enabled:
             return
+        self.protect_companion()
         players = []
         try:
             for player in list(self.server.online_players)[:10]:
@@ -248,6 +271,14 @@ class ElfarisBridgePlugin(Plugin):
             self.server.broadcast_message("§d[Elfaris] §fOi! Estou acompanhando vocês.")
             return
         if action == "stay":
+            if not self.companion_spawned:
+                location = target.location
+                x, y, z = float(location.x), float(location.y), float(location.z)
+                command = f'summon minecraft:allay {x + 1.5:.2f} {y:.2f} {z + 1.5:.2f} "" "Elfaris"'
+                success, _ = self.run_internal_command(command)
+                if success:
+                    self.companion_spawned = True
+            self.protect_companion()
             return
 
         location = target.location
@@ -259,18 +290,22 @@ class ElfarisBridgePlugin(Plugin):
                 self.logger.warning("O comando summon não conseguiu criar a companheira.")
                 return
             self.companion_spawned = True
+            self.protect_companion()
             self.server.broadcast_message("§d[Elfaris] §fEntrei no mundo para acompanhar vocês!")
             return
 
         # Movimento via comando do servidor. Nenhum objeto Actor é retido ou acessado pelo Python.
         offset = 2.0 if action == "follow" else 3.0
-        destination = f"{x + offset:.2f} {y:.2f} {z + offset:.2f}"
+        direction = 1.0 if action == "follow" else -1.0
+        destination = f"{x + offset * direction:.2f} {y:.2f} {z + offset * direction:.2f}"
         success, _ = self.run_internal_command(
             f'tp @e[type=minecraft:allay,name="Elfaris",c=1] {destination}'
         )
         if not success:
-            self.logger.warning("Não foi possível mover a companheira; ela será recriada no próximo ciclo.")
+            self.logger.warning("Não foi possível mover a companheira; a presença será verificada novamente.")
             self.companion_spawned = False
+        else:
+            self.protect_companion()
 
     def execute_command(self, request_id, command):
         output = []
@@ -333,7 +368,12 @@ class ElfarisBridgePlugin(Plugin):
         if not event.is_cancelled:
             text = clean(event.message)
             if text:
-                self.enqueue({"type": "minecraft.chat", "player": clean(event.player.name, 32), "text": text})
+                self.enqueue({
+                "type": "minecraft.chat",
+                "player": clean(event.player.name, 32),
+                "text": text,
+                "isOperator": bool(getattr(event.player, "is_op", False)),
+            })
 
     @event_handler
     def on_join(self, event: PlayerJoinEvent):
