@@ -240,17 +240,22 @@ class ElfarisBridgePlugin(Plugin):
 
     def run_internal_command(self, command):
         output = []
+        errors = []
         def capture(message):
             value = str(message).strip()
             if value and len(output) < 10:
                 output.append(value[:300])
+        def capture_error(message):
+            value = str(message).strip()
+            if value and len(errors) < 10:
+                errors.append(value[:300])
         try:
-            sender = CommandSenderWrapper(
-                self.server.command_sender,
-                on_message=capture,
-                on_error=capture,
-            )
-            return bool(self.server.dispatch_command(sender, command)), "\n".join(output)
+            sender = CommandSenderWrapper(self.server.command_sender, on_message=capture, on_error=capture_error)
+            dispatched = bool(self.server.dispatch_command(sender, command))
+            combined = "\\n".join(errors + output)
+            failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.tp.failure", "commands.teleport.failure")
+            failed = bool(errors) or any(key in combined for key in failed_keys)
+            return dispatched and not failed, combined
         except Exception as exc:
             self.logger.warning(f"Falha em ação interna da companheira: {type(exc).__name__}: {exc}")
             return False, str(exc)
@@ -309,22 +314,23 @@ class ElfarisBridgePlugin(Plugin):
 
     def execute_command(self, request_id, command):
         output = []
+        errors = []
         def capture(message):
             value = str(message).strip()
             if value and len(output) < 40:
                 output.append(value[:500])
+        def capture_error(message):
+            value = str(message).strip()
+            if value and len(errors) < 40:
+                errors.append(value[:500])
         try:
-            sender = CommandSenderWrapper(
-                self.server.command_sender,
-                on_message=capture,
-                on_error=capture,
-            )
-            success = bool(self.server.dispatch_command(sender, command))
-            result = "\n".join(output)[:3500]
+            sender = CommandSenderWrapper(self.server.command_sender, on_message=capture, on_error=capture_error)
+            dispatched = bool(self.server.dispatch_command(sender, command))
+            result = "\\n".join(errors + output)[:3500]
+            failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.tp.failure", "commands.teleport.failure")
+            success = dispatched and not errors and not any(key in result for key in failed_keys)
             if not result:
-                result = "Comando reconhecido e executado." if success else "Comando não encontrado ou não foi possível executá-lo."
-
-            # Bedrock/Endstone pode devolver apenas a chave de tradução, sem texto legível.
+                result = "Comando aceito pelo servidor." if success else "Comando não encontrado ou recusado pelo servidor."
             translations = {
                 "commands.locate.structure.success": "Estrutura localizada com sucesso. O servidor confirmou a localização; consulte também a mensagem de coordenadas enviada pelo próprio Minecraft.",
                 "commands.locate.structure.failure": "Não foi possível localizar essa estrutura nesta dimensão.",
@@ -335,28 +341,15 @@ class ElfarisBridgePlugin(Plugin):
                 if key in result:
                     result = translated
                     break
-
-            # Entrega o mesmo resultado nos dois lados da ponte.
             chat_result = ("§a[Elfaris] §f" if success else "§c[Elfaris] §f") + result[:900]
             try:
                 self.server.broadcast_message(chat_result)
             except Exception as chat_error:
                 self.logger.warning(f"Não foi possível publicar o resultado no chat Minecraft: {type(chat_error).__name__}: {chat_error}")
-
-            self.enqueue({
-                "type": "minecraft.command_result",
-                "requestId": request_id,
-                "success": success,
-                "output": result,
-            })
+            self.enqueue({"type": "minecraft.command_result", "requestId": request_id, "success": success, "output": result})
             self.logger.info(f"Comando remoto executado: {command[:160]} | sucesso={success} | resposta={result[:300]}")
         except Exception as exc:
-            self.enqueue({
-                "type": "minecraft.command_result",
-                "requestId": request_id,
-                "success": False,
-                "output": f"Falha ao executar o comando: {type(exc).__name__}: {exc}"[:3500],
-            })
+            self.enqueue({"type": "minecraft.command_result", "requestId": request_id, "success": False, "output": f"Falha ao executar o comando: {type(exc).__name__}: {exc}"[:3500]})
             self.logger.error(f"Falha no comando remoto: {type(exc).__name__}: {exc}")
 
     def log_later(self, message):
