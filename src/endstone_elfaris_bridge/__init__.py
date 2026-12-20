@@ -252,7 +252,7 @@ class ElfarisBridgePlugin(Plugin):
         try:
             sender = CommandSenderWrapper(self.server.command_sender, on_message=capture, on_error=capture_error)
             dispatched = bool(self.server.dispatch_command(sender, command))
-            combined = "\\n".join(errors + output)
+            combined = "\n".join(errors + output)
             failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.testfor.failure", "commands.tp.failure", "commands.teleport.failure")
             failed = bool(errors) or any(key in combined for key in failed_keys)
             return dispatched and not failed, combined
@@ -326,7 +326,7 @@ class ElfarisBridgePlugin(Plugin):
         try:
             sender = CommandSenderWrapper(self.server.command_sender, on_message=capture, on_error=capture_error)
             dispatched = bool(self.server.dispatch_command(sender, command))
-            result = "\\n".join(errors + output)[:3500]
+            result = "\n".join(errors + output)[:3500]
             failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.tp.failure", "commands.teleport.failure")
             success = dispatched and not errors and not any(key in result for key in failed_keys)
             if not result:
