@@ -253,7 +253,7 @@ class ElfarisBridgePlugin(Plugin):
             sender = CommandSenderWrapper(self.server.command_sender, on_message=capture, on_error=capture_error)
             dispatched = bool(self.server.dispatch_command(sender, command))
             combined = "\\n".join(errors + output)
-            failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.tp.failure", "commands.teleport.failure")
+            failed_keys = ("commands.generic.syntax", "commands.generic.permission", "commands.generic.unknown", "commands.locate.structure.failure", "commands.testfor.failure", "commands.tp.failure", "commands.teleport.failure")
             failed = bool(errors) or any(key in combined for key in failed_keys)
             return dispatched and not failed, combined
         except Exception as exc:
@@ -362,11 +362,11 @@ class ElfarisBridgePlugin(Plugin):
             text = clean(event.message)
             if text:
                 self.enqueue({
-                "type": "minecraft.chat",
-                "player": clean(event.player.name, 32),
-                "text": text,
-                "isOperator": bool(getattr(event.player, "is_op", False)),
-            })
+                    "type": "minecraft.chat",
+                    "player": clean(event.player.name, 32),
+                    "text": text,
+                    "isOperator": bool(getattr(event.player, "is_op", False)),
+                })
 
     @event_handler
     def on_join(self, event: PlayerJoinEvent):
